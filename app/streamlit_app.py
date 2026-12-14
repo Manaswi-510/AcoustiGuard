@@ -3,15 +3,46 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import librosa
 import matplotlib.pyplot as plt
+import numpy as np
+import soundfile as sf
 import streamlit as st
 
 from src import config
+from src.features import load_audio
 from src.predict import load_model, predict
 
-st.set_page_config(page_title="AcoustiGuard", page_icon="🔊")
-st.title("AcoustiGuard")
-st.caption("Fan sound anomaly detection (trained on fan id_00 only)")
+NAVY, TEAL, GREEN, RED, GREY = "#10233f", "#0f8b8d", "#1b7f4d", "#b3261e", "#5b6678"
+
+st.set_page_config(page_title="AcoustiGuard", layout="centered")
+st.markdown(f"""
+<style>
+.hero {{background:linear-gradient(120deg,{NAVY},{TEAL}); border-radius:14px; padding:30px 32px; margin-bottom:18px;}}
+.hero h1 {{color:#ffffff; margin:0; padding:0; font-size:2.6rem;}}
+.hero .sub {{color:#bfeeee; font-weight:600; margin:2px 0 14px;}}
+.hero p.text {{color:#ffffff; margin:0; line-height:1.6;}}
+.cards {{display:flex; flex-wrap:wrap; gap:12px; margin:8px 0 18px;}}
+.card {{flex:1 1 140px; background:#eef6f7; border-top:4px solid {TEAL}; border-radius:10px; padding:12px 14px;}}
+.card .label {{color:{GREY}; font-size:.8rem;}}
+.card .value {{color:{NAVY}; font-size:1.15rem; font-weight:700;}}
+.verdict {{border-radius:12px; padding:18px 22px; margin:6px 0 16px; color:#ffffff;}}
+.verdict .title {{font-size:1.6rem; font-weight:700;}}
+</style>
+<div class="hero">
+  <h1>AcoustiGuard</h1>
+  <div class="sub">Anomaly detection from machine sound</div>
+  <p class="text">Unexpected machine faults cause breakdowns and costly downtime, and checking
+  machines by ear is slow and subjective. AcoustiGuard analyses a sound recording and reports
+  whether it sounds normal or anomalous, so that a machine can be inspected early.</p>
+</div>
+""", unsafe_allow_html=True)
+
+
+def cards(items):
+    html = "".join(f'<div class="card"><div class="label">{k}</div><div class="value">{v}</div></div>'
+                   for k, v in items)
+    st.markdown(f'<div class="cards">{html}</div>', unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -27,30 +58,70 @@ if ckpt["threshold"] is None or "loudness_weight" not in ckpt:
     st.error("No threshold yet. Run: python -m src.evaluate")
     st.stop()
 
-upload = st.file_uploader("Upload a fan recording (.wav)", type=["wav"])
-if upload:
-    st.audio(upload)
+share = ckpt["loudness_weight"]
+st.subheader("How it works")
+cards([("Input channel", f"Channel {config.CHANNEL + 1} (first microphone)"),
+       ("Model", "CNN autoencoder"),
+       ("Score", f"{1 - share:.0%} model, {share:.0%} loudness")])
+st.caption("The model was trained on 8-microphone recordings and uses only the first channel. "
+           "Single-channel files are also accepted. Results are reliable only for the machine "
+           "and recording setup used in training.")
+
+st.subheader("Check a recording")
+upload = st.file_uploader("Upload a .wav file", type=["wav"])
+if not upload:
+    st.stop()
+
+try:
+    info = sf.info(upload)
     upload.seek(0)
-    try:
-        result = predict(upload, model, ckpt)
-    except Exception as e:
-        st.error(f"Could not analyse this file: {e}")
-        st.stop()
+    result = predict(upload, model, ckpt)
+    upload.seek(0)
+    audio, _ = load_audio(upload)
+except Exception as e:
+    st.error(f"Could not analyse this file: {e}")
+    st.stop()
 
-    if result["is_anomaly"]:
-        st.error("Anomaly detected")
-    else:
-        st.success("Sounds normal")
-    left, right = st.columns(2)
-    left.metric("Anomaly score", f"{result['score']:.2f}")
-    right.metric("Threshold", f"{result['threshold']:.2f}")
+used = config.CHANNEL + 1 if config.CHANNEL < info.channels else 1
+cards([("Channels in file", info.channels),
+       ("Channel analysed", f"{used} of {info.channels}"),
+       ("Sample rate", f"{info.samplerate:,} Hz"),
+       ("Duration", f"{info.duration:.1f} s")])
+if info.samplerate != config.SAMPLE_RATE:
+    st.warning(f"The file was resampled to {config.SAMPLE_RATE:,} Hz before analysis.")
 
-    fig, (a, b) = plt.subplots(2, 1, figsize=(8, 5))
-    a.imshow(result["spec"], origin="lower", aspect="auto")
-    a.set_title("Log-mel spectrogram"); a.set_ylabel("mel band")
-    b.bar(range(config.N_MELS), result["band_deviation"], width=1)
-    b.set_title("How unusual the reconstruction error is, by mel band")
-    b.set_xlabel("mel band (low to high frequency)"); b.set_ylabel("deviation")
-    plt.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+st.caption(f"Audio of the analysed channel ({used})")
+st.audio(audio, sample_rate=config.SAMPLE_RATE)
+
+colour, title, note = (
+    (RED, "Anomaly detected", "The score is above the threshold. Inspect the machine.")
+    if result["is_anomaly"] else
+    (GREEN, "Sounds normal", "The score is within the threshold. Some faults can still be missed."))
+st.markdown(f'<div class="verdict" style="background:{colour}"><div class="title">{title}</div>'
+            f'<div>{note}</div></div>', unsafe_allow_html=True)
+cards([("Anomaly score", f"{result['score']:.2f}"),
+       ("Threshold", f"{result['threshold']:.2f}")])
+
+st.subheader("Spectrogram")
+freqs = librosa.mel_frequencies(n_mels=config.N_MELS, fmax=config.SAMPLE_RATE / 2)
+ticks = [int(np.argmin(np.abs(freqs - f))) for f in (100, 500, 1000, 2000, 4000, 8000)]
+fig, ax = plt.subplots(figsize=(8, 3.2))
+ax.imshow(result["spec"], origin="lower", aspect="auto", cmap="viridis",
+          extent=[0, len(audio) / config.SAMPLE_RATE, 0, config.N_MELS])
+ax.set_yticks(ticks, ["100", "500", "1k", "2k", "4k", "8k"])
+ax.set_xlabel("time (s)"); ax.set_ylabel("frequency (Hz)")
+plt.tight_layout()
+st.pyplot(fig)
+plt.close(fig)
+
+st.subheader("Unusual frequency bands")
+dev = result["band_deviation"]
+fig, ax = plt.subplots(figsize=(8, 2.8))
+ax.bar(np.arange(config.N_MELS), dev, width=1, color=np.where(np.abs(dev) > 2, RED, TEAL))
+ax.set_xticks(ticks, ["100", "500", "1k", "2k", "4k", "8k"])
+ax.set_xlabel("frequency (Hz)"); ax.set_ylabel("deviation")
+plt.tight_layout()
+st.pyplot(fig)
+plt.close(fig)
+st.caption("Red bars are frequency bands where the model's reconstruction error is far from "
+           "what it shows for normal recordings.")
