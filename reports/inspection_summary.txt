@@ -1,0 +1,25 @@
+=== AcoustiGuard inspection summary ===
+versions: {'numpy': '2.4.6', 'pandas': '3.1.2', 'matplotlib': '3.11.2', 'librosa': '0.11.0', 'soundfile': '0.14.0', 'scikit-learn': '1.9.1', 'torch': '2.15.0+cpu', 'streamlit': '1.68.0'}
+python: 3.11.18 | gpu: none (CPU only)
+wav counts: {'normal': 1011, 'abnormal': 407} | non-wav: 0 | unreadable: 0
+sample rates: {16000: 1418}
+channels: {8: 1418}
+subtypes: {'PCM_16': 1418}
+duration s (min/median/max): 10.00 / 10.00 / 10.00
+mean RMS: {'abnormal': 0.01186, 'normal': 0.01091}
+loudness-only ROC-AUC: 0.697
+near-silent: 0 | clipped: 0 | duplicate files: 0 (cross-class groups: 0)
+max abs DC offset: 0.00001
+channel RMS:
+     abnormal   normal
+ch0   0.01185  0.01083
+ch1   0.01211  0.01110
+ch2   0.01180  0.01086
+ch3   0.01170  0.01084
+ch4   0.01175  0.01098
+ch5   0.01187  0.01095
+ch6   0.01183  0.01079
+ch7   0.01194  0.01090
+log-mel shape (mels, frames), 1 channel: (128, 313)
+largest spectrum differences (Hz: dB): 48: +2.56, 24: +1.95, 71: +1.62, 0: +1.04, 1213: -0.89
+example names: {'abnormal': ['00000000.wav', '00000001.wav'], 'normal': ['00000000.wav', '00000001.wav']}

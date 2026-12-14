@@ -1,0 +1,36 @@
+{
+  "threshold_method": "youden",
+  "loudness_share": 0.25,
+  "val_auc_by_loudness_share": {
+    "0.0": 0.6454463364293086,
+    "0.25": 0.7216202270381838,
+    "0.5": 0.6958204334365325,
+    "0.75": 0.6826625386996903,
+    "1.0": 0.673374613003096
+  },
+  "test_auc_cae_only": 0.6638903292714545,
+  "threshold": 1.1735520177865049,
+  "val_auc": 0.7216202270381838,
+  "test_auc_loudness_only_baseline": 0.7012898625875034,
+  "test_auc": 0.7553798288825513,
+  "test_pauc_fpr_0.1": 0.7033759534953536,
+  "test_confusion_matrix [[TN, FP], [FN, TP]]": [
+    [
+      133,
+      19
+    ],
+    [
+      97,
+      106
+    ]
+  ]
+}
+
+              precision    recall  f1-score   support
+
+      normal      0.578     0.875     0.696       152
+    abnormal      0.848     0.522     0.646       203
+
+    accuracy                          0.673       355
+   macro avg      0.713     0.699     0.671       355
+weighted avg      0.733     0.673     0.668       355

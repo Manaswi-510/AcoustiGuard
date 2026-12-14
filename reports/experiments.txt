@@ -1,0 +1,10 @@
+Validation files: 152 normal, 204 abnormal
+
+method                                AUC    pAUC
+CAE: mean error (current)           0.517   0.515
+CAE: error in lowest 16 bands       0.485   0.498
+CAE: 10 most unusual bands          0.526   0.522
+CAE: residual distance              0.645   0.564
+CAE: bottleneck distance            0.604   0.549
+No CAE: spectrum distance           0.605   0.527
+No CAE: nearest neighbours          0.638   0.559
