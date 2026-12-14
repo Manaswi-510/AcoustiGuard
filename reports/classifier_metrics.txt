@@ -1,0 +1,24 @@
+{
+  "test_accuracy": 0.895774647887324,
+  "test_auc": 0.9602346383199378,
+  "threshold": 0.04741315357387066,
+  "confusion_matrix [[TN, FP], [FN, TP]]": [
+    [
+      132,
+      20
+    ],
+    [
+      17,
+      186
+    ]
+  ]
+}
+
+              precision    recall  f1-score   support
+
+      normal      0.886     0.868     0.877       152
+    abnormal      0.903     0.916     0.910       203
+
+    accuracy                          0.896       355
+   macro avg      0.894     0.892     0.893       355
+weighted avg      0.896     0.896     0.896       355

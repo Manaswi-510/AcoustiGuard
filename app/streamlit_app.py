@@ -8,12 +8,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import soundfile as sf
 import streamlit as st
+import torch
 
 from src import config
+from src.classifier import MODEL_PATH as CLF_PATH, WIDTH, Classifier, score
 from src.features import load_audio
 from src.predict import load_model, predict
 
 NAVY, TEAL, GREEN, RED, GREY = "#10233f", "#0f8b8d", "#1b7f4d", "#b3261e", "#5b6678"
+AMBER = "#9a6700"
 
 st.set_page_config(page_title="AcoustiGuard", layout="centered")
 st.markdown(f"""
@@ -58,11 +61,26 @@ if ckpt["threshold"] is None or "loudness_weight" not in ckpt:
     st.error("No threshold yet. Run: python -m src.evaluate")
     st.stop()
 
+@st.cache_resource
+def get_classifier(mtime):
+    saved = torch.load(CLF_PATH, map_location="cpu", weights_only=True)
+    net = Classifier()
+    net.load_state_dict(saved["state_dict"])
+    net.eval()
+    return net, saved
+
+
+classifier = None
+if CLF_PATH.exists():
+    net, saved = get_classifier(CLF_PATH.stat().st_mtime)
+    if saved["threshold"] is not None:
+        classifier = (net, saved)
+
 share = ckpt["loudness_weight"]
 st.subheader("How it works")
 cards([("Input channel", f"Channel {config.CHANNEL + 1} (first microphone)"),
-       ("Model", "CNN autoencoder"),
-       ("Score", f"{1 - share:.0%} model, {share:.0%} loudness")])
+       ("Known faults", "CNN classifier" if classifier else "Not installed"),
+       ("Unfamiliar sounds", f"CNN autoencoder + {share:.0%} loudness")])
 st.caption("The model was trained on 8-microphone recordings and uses only the first channel. "
            "Single-channel files are also accepted. Results are reliable only for the machine "
            "and recording setup used in training.")
@@ -93,14 +111,35 @@ if info.samplerate != config.SAMPLE_RATE:
 st.caption(f"Audio of the analysed channel ({used})")
 st.audio(audio, sample_rate=config.SAMPLE_RATE)
 
-colour, title, note = (
-    (RED, "Anomaly detected", "The score is above the threshold. Inspect the machine.")
-    if result["is_anomaly"] else
-    (GREEN, "Sounds normal", "The score is within the threshold. Some faults can still be missed."))
+probability = None
+if classifier and result["spec"].shape[1] >= WIDTH:
+    net, saved = classifier
+    x = (result["spec"] - saved["mean"].numpy()) / saved["std"].numpy()
+    probability = float(score(net, [x.astype(np.float32)])[0])
+
+unusual = result["is_anomaly"]
+if probability is None:
+    colour, title, note = (
+        (RED, "Anomaly detected", "The autoencoder score is above its threshold. Inspect the machine.")
+        if unusual else
+        (GREEN, "Sounds normal", "The score is within the threshold. Some faults can still be missed."))
+elif probability > saved["threshold"]:
+    colour, title, note = RED, "Anomaly detected", "The classifier recognises a fault pattern. Inspect the machine."
+elif unusual:
+    colour, title, note = (AMBER, "Unfamiliar sound",
+                           "No known fault pattern, but the autoencoder finds the sound unusual. Worth checking.")
+else:
+    colour, title, note = GREEN, "Sounds normal", "Neither model flags this recording."
 st.markdown(f'<div class="verdict" style="background:{colour}"><div class="title">{title}</div>'
             f'<div>{note}</div></div>', unsafe_allow_html=True)
-cards([("Anomaly score", f"{result['score']:.2f}"),
-       ("Threshold", f"{result['threshold']:.2f}")])
+
+items = []
+if probability is not None:
+    items += [("Classifier score (0 to 1)", f"{probability:.3f}"),
+              ("Classifier threshold", f"{saved['threshold']:.3f}")]
+items += [("Autoencoder score", f"{result['score']:.2f}"),
+          ("Autoencoder threshold", f"{result['threshold']:.2f}")]
+cards(items)
 
 st.subheader("Spectrogram")
 freqs = librosa.mel_frequencies(n_mels=config.N_MELS, fmax=config.SAMPLE_RATE / 2)
@@ -123,5 +162,5 @@ ax.set_xlabel("frequency (Hz)"); ax.set_ylabel("deviation")
 plt.tight_layout()
 st.pyplot(fig)
 plt.close(fig)
-st.caption("Red bars are frequency bands where the model's reconstruction error is far from "
+st.caption("Red bars are frequency bands where the autoencoder's reconstruction error is far from "
            "what it shows for normal recordings.")
